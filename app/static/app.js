@@ -83,6 +83,9 @@ const elements = {
   overextendedBody: document.querySelector("#overextendedBody"),
   biotechMeta: document.querySelector("#biotechMeta"),
   biotechBody: document.querySelector("#biotechBody"),
+  sectorRotationMeta: document.querySelector("#sectorRotationMeta"),
+  sectorRotationBody: document.querySelector("#sectorRotationBody"),
+  themeRotationBody: document.querySelector("#themeRotationBody"),
   growthColumnLabel: document.querySelector("#growthColumnLabel"),
   discoverySortButtons: document.querySelectorAll(".sort-button[data-sort-key]"),
   tabButtons: document.querySelectorAll(".tab-button"),
@@ -984,10 +987,31 @@ async function init() {
 
 async function loadDashboard() {
   await checkHealth();
+  await loadSectorRotation();
   updateGrowthColumnHeader();
   runDiscover();
   runOverextended();
   loadBiotechCatalysts();
 }
+
+async function loadSectorRotation() {
+  try {
+    const response = await fetch("/sector-rotation?demo=" + (!state.liveDataAvailable), { credentials: "same-origin" });
+    const payload = await readJsonResponse(response);
+    if (!response.ok) throw new Error(payload.detail || "Sector rotation unavailable");
+    elements.sectorRotationMeta.textContent = `${payload.data_mode} data · SPY benchmark · QQQ technology benchmark`;
+    elements.sectorRotationBody.innerHTML = payload.sectors.map(renderRotationRow).join("");
+    elements.themeRotationBody.innerHTML = Object.entries(payload.themes).flatMap(([theme, rows]) => rows.map(row => renderRotationRow(row, theme))).join("");
+  } catch (error) {
+    elements.sectorRotationMeta.textContent = error.message;
+  }
+}
+
+function renderRotationRow(row, theme = row.name) {
+  const pressure = row.technical_pressure || {};
+  return `<tr><td>${theme}</td><td>${row.symbol}</td><td>${formatRotationPercent(row.return_pct)}</td><td>${formatRotationPercent(row.relative_strength_pct)}</td><td>${row.flow_classification}</td><td>${pressure.mfi ?? "--"}</td><td>${pressure.cmf ?? "--"}</td><td>${pressure.rvol ?? "--"}</td></tr>`;
+}
+
+function formatRotationPercent(value) { return value === null || value === undefined ? "--" : `${Number(value).toFixed(2)}%`; }
 
 init();

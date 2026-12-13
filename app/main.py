@@ -13,7 +13,8 @@ from discover import discover_movers
 from fmp import FmpClient, FmpError, demo_candles
 from momentum import score_symbol
 from phase2_db import connect, fetch_latest_refresh_run, fetch_phase2_candidates
-from schemas import DiscoveryResponse, Phase2CandidateResponse, Phase2RefreshStatus, ScanRequest, ScanResponse
+from schemas import DiscoveryResponse, Phase2CandidateResponse, Phase2RefreshStatus, ScanRequest, ScanResponse, SectorRotationResponse
+from sector_rotation import configured_universe as rotation_universe, rotation_row, UnavailableFundFlowProvider
 from universe import configured_universe, dedupe_symbols, parse_symbols
 
 app = FastAPI(title="Stock Momentum AI", version="0.1.0")
@@ -126,6 +127,41 @@ def _static_asset_version() -> str:
 @app.get("/universe")
 def universe(_: None = Depends(require_auth)):
     return {"symbols": configured_universe()}
+
+@app.get("/sector-rotation/universe")
+def sector_rotation_universe(_: None = Depends(require_auth)):
+    sectors, themes = rotation_universe()
+    return {"sectors": sectors, "themes": themes, "benchmark": "SPY", "technology_benchmark": "QQQ"}
+
+@app.get("/sector-rotation", response_model=SectorRotationResponse)
+async def sector_rotation(countback: int = Query(default=60, ge=30, le=120), demo: bool = False, _: None = Depends(require_auth)):
+    sectors, themes = rotation_universe()
+    symbols = list(dict.fromkeys(list(sectors.values()) + [item for values in themes.values() for item in values] + ["SPY", "QQQ"]))
+    provider = UnavailableFundFlowProvider()
+    client = FmpClient()
+    candles = {}
+    if demo:
+        candles = {symbol: demo_candles(symbol, countback) for symbol in set(symbols)}
+    else:
+        if not client.api_key: raise HTTPException(status_code=503, detail="FMP_API_KEY is required for live sector rotation data")
+        semaphore = asyncio.Semaphore(max(1, min(int(os.getenv("SECTOR_ROTATION_CONCURRENCY", "2")), 5)))
+
+        async def fetch(symbol):
+            async with semaphore:
+                try:
+                    return await client.candles(symbol, countback)
+                except FmpError:
+                    return None
+
+        results = await asyncio.gather(*(fetch(symbol) for symbol in symbols))
+        candles = {symbol: rows for symbol, rows in zip(symbols, results) if isinstance(rows, list) and rows}
+    benchmark = candles.get("SPY", [])
+    async def row(symbol, name):
+        record = await provider.flow(symbol)
+        return rotation_row(symbol, name, candles.get(symbol, []), benchmark, record)
+    sector_rows = [await row(symbol, name) for name, symbol in sectors.items() if symbol in candles]
+    theme_rows = {name: [await row(symbol, name) for symbol in values if symbol in candles] for name, values in themes.items()}
+    return {"benchmark": "SPY", "technology_benchmark": "QQQ", "data_mode": "demo" if demo else "live", "sectors": sector_rows, "themes": theme_rows}
 
 
 @app.get("/scan", response_model=ScanResponse)

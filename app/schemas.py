@@ -165,3 +165,26 @@ class Phase2RefreshStatus(BaseModel):
     symbols_scored: int
     error: str | None = None
     logs: list[Phase2RefreshLog] = Field(default_factory=list)
+
+class FlowRecord(BaseModel):
+    symbol: str
+    date: str | None = None
+    value: float | None = None
+    classification: Literal["reported", "estimated", "inferred", "unavailable"]
+    source: str | None = None
+
+class RotationRow(BaseModel):
+    symbol: str
+    name: str
+    return_pct: float | None = None
+    relative_strength_pct: float | None = None
+    flow: FlowRecord | None = None
+    flow_classification: Literal["reported", "estimated", "inferred", "unavailable"]
+    technical_pressure: dict
+
+class SectorRotationResponse(BaseModel):
+    benchmark: str
+    technology_benchmark: str
+    data_mode: Literal["live", "demo"]
+    sectors: list[RotationRow]
+    themes: dict[str, list[RotationRow]]
