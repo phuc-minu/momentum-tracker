@@ -235,11 +235,21 @@
       </section>
 
       <section id="sectorRotationPanel" class="tab-panel">
-        <div class="section-heading"><div><p class="eyebrow">Capital Flow</p><h2>Sector Rotation</h2></div><span id="sectorRotationMeta">Ready</span></div>
-        <p class="mode-notice">Technical pressure is inferred from price and volume. Reported or estimated dollar flows appear only when an authorized provider is configured.</p>
-        <div class="table-wrap"><table><thead><tr><th>Sector</th><th>ETF</th><th>Return</th><th>vs SPY</th><th>Flow class</th><th>MFI</th><th>CMF</th><th>RVOL</th></tr></thead><tbody id="sectorRotationBody"></tbody></table></div>
-        <div class="section-heading"><div><p class="eyebrow">Themes</p><h3>AI Infrastructure &amp; Thematic Rotation</h3></div></div>
-        <div class="table-wrap"><table><thead><tr><th>Theme</th><th>ETF</th><th>Return</th><th>vs SPY</th><th>Flow class</th><th>MFI</th><th>CMF</th><th>RVOL</th></tr></thead><tbody id="themeRotationBody"></tbody></table></div>
+        <div class="section-heading"><h2>Sector Rotation</h2><span role="status" id="sectorRotationMeta">Ready</span></div>
+        <p class="mode-notice">Money pressure is inferred from price and volume. Scores run from 0 (distribution) through 50 (neutral) to 100 (accumulation). They do not measure dollar flows.</p>
+        <h3>Market Leadership Summary</h3>
+        <div id="rotationSummary"></div>
+        <h3>Sector Performance Heatmap</h3>
+        <div class="table-wrap"><table id="rotationHeat"></table></div>
+        <h3>Relative Rotation Quadrant</h3>
+        <p>Horizontal · 20D excess return vs SPY (pp). Vertical · 5D change in excess return (pp). Dots mark the latest session on each five-session trail.</p>
+        <div id="rotationMap"></div>
+        <h3>Sector Accumulation &amp; Distribution</h3>
+        <div class="table-wrap"><table><thead id="sectorHead"></thead><tbody id="sectorRotationBody"></tbody></table></div>
+        <h3>AI Infrastructure &amp; Thematic Rotation</h3>
+        <div id="themeMap"></div>
+        <div class="table-wrap"><table><thead id="themeHead"></thead><tbody id="themeRotationBody"></tbody></table></div>
+        <div id="rotationTrend"></div>
       </section>
 
       <section id="overextendedPanel" class="tab-panel">
@@ -344,6 +354,7 @@
 
     </main>
 
+    <script src="/static/rotation-trend.js?v=__STATIC_VERSION__"></script>
     <script src="/static/app.js?v=__STATIC_VERSION__"></script>
   </body>
 </html>

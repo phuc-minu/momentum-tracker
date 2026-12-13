@@ -10,6 +10,20 @@ STATIC_DIR = Path(__file__).parent / "static"
 TEST_PASSWORD = "site-suite-password"
 
 
+def test_rotation_lazy_load_and_trend_contract():
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    script = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for element in ("rotationSummary", "rotationHeat", "rotationMap", "sectorRotationBody",
+                    "themeMap", "themeRotationBody", "rotationTrend"):
+        assert f'id="{element}"' in html
+    assert "flow class" not in html.lower()
+    assert html.index("/static/rotation-trend.js?v=__STATIC_VERSION__") < html.index("/static/app.js")
+    assert 'if (tabId === "sectorRotationPanel") loadSectorRotation()' in script
+    assert "await loadSectorRotation()" not in script
+    assert "/sector-rotation?countback=60" in script
+    assert "window.renderRotationTrend(payload)" in script
+
+
 def test_dashboard_shell_and_static_assets_are_served_with_no_cache_headers():
     client = TestClient(app)
 
@@ -34,6 +48,7 @@ def test_dashboard_shell_and_static_assets_are_served_with_no_cache_headers():
     asset_paths = re.findall(r'(?:href|src)="([^"]*/static/[^"]+)"', html)
     assert sorted(asset_paths) == [
         f"/static/app.js?v={_expected_static_version()}",
+        f"/static/rotation-trend.js?v={_expected_static_version()}",
         f"/static/styles.css?v={_expected_static_version()}",
     ]
     assert "__STATIC_VERSION__" not in html
@@ -112,4 +127,5 @@ def test_health_endpoint_exposes_site_runtime_status():
 
 
 def _expected_static_version() -> str:
-    return str(max(int((STATIC_DIR / asset).stat().st_mtime) for asset in ("app.js", "styles.css")))
+    assets = ("app.js", "styles.css", "rotation-trend.js")
+    return str(max(int((STATIC_DIR / asset).stat().st_mtime) for asset in assets))

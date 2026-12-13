@@ -124,6 +124,7 @@ elements.periodInput.addEventListener("change", () => updateGrowthColumnHeader()
 updateDiscoverySortIndicators();
 
 function activateTab(tabId) {
+  if (tabId === "sectorRotationPanel") loadSectorRotation();
   elements.tabButtons.forEach((button) => {
     button.classList.toggle("active", button.dataset.tab === tabId);
   });
@@ -987,31 +988,140 @@ async function init() {
 
 async function loadDashboard() {
   await checkHealth();
-  await loadSectorRotation();
   updateGrowthColumnHeader();
   runDiscover();
   runOverextended();
   loadBiotechCatalysts();
 }
 
+let rotationBusy = false;
+let rotationLoaded = false;
+
 async function loadSectorRotation() {
+  if (rotationBusy || rotationLoaded) return;
+  rotationBusy = true;
+  elements.sectorRotationMeta.textContent = "Loading rotation…";
   try {
-    const response = await fetch("/sector-rotation?demo=" + (!state.liveDataAvailable), { credentials: "same-origin" });
+    const response = await fetch("/sector-rotation?countback=60" + (state.liveDataAvailable ? "" : "&demo=true"), { credentials: "same-origin" });
+    if (!response.ok) throw new Error("Rotation unavailable. Select the tab to retry.");
     const payload = await readJsonResponse(response);
-    if (!response.ok) throw new Error(payload.detail || "Sector rotation unavailable");
-    elements.sectorRotationMeta.textContent = `${payload.data_mode} data · SPY benchmark · QQQ technology benchmark`;
-    elements.sectorRotationBody.innerHTML = payload.sectors.map(renderRotationRow).join("");
-    elements.themeRotationBody.innerHTML = Object.entries(payload.themes).flatMap(([theme, rows]) => rows.map(row => renderRotationRow(row, theme))).join("");
+    const sectors = rankRotation(payload.sectors);
+    const themes = rankRotation(Object.entries(payload.themes).flatMap(([theme, rows]) =>
+      rows.map(row => ({ ...row, name: theme }))));
+    const skipped = payload.skipped_symbols?.join(", ");
+    elements.sectorRotationMeta.textContent = [payload.data_mode, sectors[0]?.point.date,
+      skipped && "Skipped " + skipped].filter(Boolean).join(" · ") || "Rotation";
+    const scored = sectors.filter(row => Number.isFinite(row.point.score));
+    const emerging = sectors.filter(row => row.status === "Improving")
+      .sort((a, b) => b.point.momentum - a.point.momentum)[0];
+    document.querySelector("#rotationSummary").innerHTML = [
+      ["Strongest pressure", scored[0]], ["Weakest pressure", scored.at(-1)], ["Emerging · improving fastest", emerging]
+    ].map(([label, row]) => `<div>${label}<strong>${row ? escapeHtml(row.name) + " · " + escapeHtml(row.symbol) : "—"}</strong>
+      ${row ? rotationNumber(row === emerging && label.startsWith("Emerging") ? row.point.momentum : row.point.score,
+        label.startsWith("Emerging") ? " pp" : " / 100") : ""}</div>`).join("");
+    document.querySelector("#rotationHeat").innerHTML = rotationHead("Sector", true) +
+      "<tbody>" + rotationRows(sectors, true) + "</tbody>";
+    document.querySelector("#sectorHead").innerHTML = rotationHead("Sector");
+    document.querySelector("#themeHead").innerHTML = rotationHead("Theme", true, true);
+    elements.sectorRotationBody.innerHTML = rotationRows(sectors);
+    elements.themeRotationBody.innerHTML = rotationRows(themes, true, true);
+    renderRotationMap("rotationMap", sectors);
+    renderRotationMap("themeMap", themes);
+    if (typeof window.renderRotationTrend === "function") window.renderRotationTrend(payload);
+    rotationLoaded = true;
   } catch (error) {
-    elements.sectorRotationMeta.textContent = error.message;
+    elements.sectorRotationMeta.textContent = "Rotation unavailable. Select the tab to retry.";
+  } finally {
+    rotationBusy = false;
   }
 }
 
-function renderRotationRow(row, theme = row.name) {
-  const pressure = row.technical_pressure || {};
-  return `<tr><td>${theme}</td><td>${row.symbol}</td><td>${formatRotationPercent(row.return_pct)}</td><td>${formatRotationPercent(row.relative_strength_pct)}</td><td>${row.flow_classification}</td><td>${pressure.mfi ?? "--"}</td><td>${pressure.cmf ?? "--"}</td><td>${pressure.rvol ?? "--"}</td></tr>`;
+function rankRotation(rows) {
+  return rows.map(row => {
+    const point = row.history?.at(-1) || {};
+    const { rs, momentum } = point;
+    let status = "—";
+    if (Number.isFinite(rs) && Number.isFinite(momentum)) {
+      status = rs >= 0 ? (momentum >= 0 ? "Leading" : "Weakening")
+        : (momentum >= 0 ? "Improving" : "Lagging");
+    }
+    return { ...row, point, status };
+  }).sort((a, b) => (b.point.score ?? -1) - (a.point.score ?? -1)
+    || (b.point.momentum ?? -Infinity) - (a.point.momentum ?? -Infinity));
 }
 
-function formatRotationPercent(value) { return value === null || value === undefined ? "--" : `${Number(value).toFixed(2)}%`; }
+const rotationPeriods = [1, 5, 10, 20, 60];
+
+function rotationNumber(value, unit = "") {
+  return Number.isFinite(value) ? value.toFixed(2) + unit : "—";
+}
+
+function rotationHead(label, heat = false, metrics = !heat) {
+  const columns = [label, "ETF"];
+  if (heat) columns.push(...rotationPeriods.map(days => days + "D"));
+  if (metrics) columns.push("Money Pressure", "Rotation Status", "vs SPY", "vs QQQ", "Momentum", "MFI", "CMF", "RVOL");
+  return "<tr>" + columns.map(column => `<th>${column}</th>`).join("") + "</tr>";
+}
+
+function rotationRows(rows, heat = false, metrics = !heat) {
+  if (!rows.length) return '<tr><td colspan="15">No data available</td></tr>';
+  return rows.map(({ name, symbol, returns, point, status }) => {
+    const cells = [escapeHtml(name), escapeHtml(symbol)];
+    if (heat) rotationPeriods.forEach(days => {
+      const value = returns?.[days];
+      const color = value > 0 ? "16,165,108" : "222,69,60";
+      const alpha = Number.isFinite(value) ? Math.min(.42, Math.abs(value) / 15) : 0;
+      cells.push(`<span class="heat-value" style="background:rgba(${color},${alpha})">${rotationNumber(value, "%")}</span>`);
+    });
+    if (metrics) {
+      const pressure = 2 * point.score - 100;
+      const tone = pressure > 0 ? "gain" : pressure < 0 ? "loss" : "muted";
+      cells.push(Number.isFinite(point.score)
+        ? `<strong style="color:var(--${tone})">${rotationNumber(point.score)} · ${pressure > 0 ? "Buying" : pressure < 0 ? "Selling" : "Neutral"}</strong>` : "—",
+        status, rotationNumber(point.rs, " pp"), rotationNumber(point.qqq_rs, " pp"),
+        rotationNumber(point.momentum, " pp"), rotationNumber(point.mfi), rotationNumber(point.cmf), rotationNumber(point.rvol, "×"));
+    }
+    return "<tr>" + cells.map(cell => `<td>${cell}</td>`).join("") + "</tr>";
+  }).join("");
+}
+
+function renderRotationMap(id, rows) {
+  const target = document.getElementById(id);
+  const trails = rows.filter(row => row.status !== "—").map(row => ({
+    ...row, trail: row.history.slice(-5).filter(p => Number.isFinite(p.rs) && Number.isFinite(p.momentum))
+  }));
+  if (!trails.length) {
+    target.textContent = "Insufficient benchmark history";
+    return;
+  }
+  const points = trails.flatMap(row => row.trail);
+  const limit = key => Math.ceil(Math.max(1, ...points.map(p => Math.abs(p[key]))));
+  const xMax = limit("rs"), yMax = limit("momentum");
+  const x = p => 450 + 365 * p.rs / xMax;
+  const y = p => 180 - 125 * p.momentum / yMax;
+  const labels = [];
+  const paths = trails.map(({ symbol, trail, point, status }) => {
+    const cx = x(point), cy = y(point);
+    let ly = cy - 9;
+    while (labels.some(([a, b]) => Math.abs(a - cx) < 55 && Math.abs(b - ly) < 15)) ly += 15;
+    labels.push([cx, ly]);
+    return `<g><title>${escapeHtml(symbol)} · ${status} · RS ${rotationNumber(point.rs)} · Momentum ${rotationNumber(point.momentum)}</title>
+      <polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${trail.map(p => x(p) + "," + y(p)).join(" ")}"/>
+      <circle cx="${cx}" cy="${cy}" r="4" fill="var(--accent-strong)"/>
+      <text x="${cx}" y="${ly}">${escapeHtml(symbol)}</text></g>`;
+  });
+  target.innerHTML = `<svg viewBox="0 0 900 360" role="img" aria-label="Relative strength and momentum trails">
+    <path fill="#edf6ff" d="M0 0H450V180H0Z"/><path fill="#e3f7ee" d="M450 0H900V180H450Z"/>
+    <path fill="#fff0ef" d="M0 180H450V360H0Z"/><path fill="#fff6de" d="M450 180H900V360H450Z"/>
+    <path stroke="#94a3b8" d="M450 0V360M0 180H900"/>
+    <text x="60" y="24">Improving</text><text x="840" y="24">Leading</text>
+    <text x="60" y="345">Lagging</text><text x="840" y="345">Weakening</text>
+    <text x="30" y="175">−${xMax}</text><text x="870" y="175">+${xMax}</text>
+    <text x="470" y="59">+${yMax}</text><text x="470" y="309">−${yMax}</text>
+    ${paths.join("")}</svg>`;
+  target.querySelectorAll("g").forEach(group => {
+    group.onmouseenter = () => group.parentNode.append(group);
+  });
+}
 
 init();

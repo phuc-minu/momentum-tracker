@@ -173,14 +173,24 @@ class FlowRecord(BaseModel):
     classification: Literal["reported", "estimated", "inferred", "unavailable"]
     source: str | None = None
 
+class RotationPoint(BaseModel):
+    date: str
+    score: float | None = Field(ge=0, le=100)
+    rs: float | None
+    qqq_rs: float | None
+    momentum: float | None
+    mfi: float | None
+    cmf: float | None
+    rvol: float | None
+    obv: float | None
+    adl: float | None
+
+
 class RotationRow(BaseModel):
     symbol: str
     name: str
-    return_pct: float | None = None
-    relative_strength_pct: float | None = None
-    flow: FlowRecord | None = None
-    flow_classification: Literal["reported", "estimated", "inferred", "unavailable"]
-    technical_pressure: dict
+    returns: dict[str, float | None]
+    history: list[RotationPoint]
 
 class SectorRotationResponse(BaseModel):
     benchmark: str
@@ -188,3 +198,4 @@ class SectorRotationResponse(BaseModel):
     data_mode: Literal["live", "demo"]
     sectors: list[RotationRow]
     themes: dict[str, list[RotationRow]]
+    skipped_symbols: list[str]

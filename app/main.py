@@ -14,7 +14,7 @@ from fmp import FmpClient, FmpError, demo_candles
 from momentum import score_symbol
 from phase2_db import connect, fetch_latest_refresh_run, fetch_phase2_candidates
 from schemas import DiscoveryResponse, Phase2CandidateResponse, Phase2RefreshStatus, ScanRequest, ScanResponse, SectorRotationResponse
-from sector_rotation import configured_universe as rotation_universe, rotation_row, UnavailableFundFlowProvider
+from sector_rotation import configured_universe as rotation_universe, daily_bars, rotation_row
 from universe import configured_universe, dedupe_symbols, parse_symbols
 
 app = FastAPI(title="Stock Momentum AI", version="0.1.0")
@@ -119,7 +119,7 @@ def _static_asset_version() -> str:
         return configured
     mtimes = [
         int((STATIC_DIR / asset).stat().st_mtime)
-        for asset in ("app.js", "styles.css")
+        for asset in ("app.js", "rotation-trend.js", "styles.css")
     ]
     return str(max(mtimes))
 
@@ -134,34 +134,45 @@ def sector_rotation_universe(_: None = Depends(require_auth)):
     return {"sectors": sectors, "themes": themes, "benchmark": "SPY", "technology_benchmark": "QQQ"}
 
 @app.get("/sector-rotation", response_model=SectorRotationResponse)
-async def sector_rotation(countback: int = Query(default=60, ge=30, le=120), demo: bool = False, _: None = Depends(require_auth)):
+async def sector_rotation(countback: int = Query(default=60, ge=1, le=120), demo: bool = False, _: None = Depends(require_auth)):
     sectors, themes = rotation_universe()
     symbols = list(dict.fromkeys(list(sectors.values()) + [item for values in themes.values() for item in values] + ["SPY", "QQQ"]))
-    provider = UnavailableFundFlowProvider()
+    # Fixed window keeps cumulative indicator origins stable across chart ranges.
+    sample_size = 120
     client = FmpClient()
     candles = {}
     if demo:
-        candles = {symbol: demo_candles(symbol, countback) for symbol in set(symbols)}
+        candles = {symbol: daily_bars(demo_candles(symbol, sample_size * 2)) for symbol in symbols}
     else:
         if not client.api_key: raise HTTPException(status_code=503, detail="FMP_API_KEY is required for live sector rotation data")
-        semaphore = asyncio.Semaphore(max(1, min(int(os.getenv("SECTOR_ROTATION_CONCURRENCY", "2")), 5)))
+        try:
+            limit = int(os.getenv("SECTOR_ROTATION_CONCURRENCY", "2"))
+        except ValueError:
+            limit = 2
+        semaphore = asyncio.Semaphore(max(1, min(limit, 5)))
 
         async def fetch(symbol):
             async with semaphore:
                 try:
-                    return await client.candles(symbol, countback)
-                except FmpError:
-                    return None
+                    return daily_bars(await client.candles(symbol, sample_size))
+                except Exception:
+                    # Isolate provider failures without exposing request details.
+                    return {}
 
         results = await asyncio.gather(*(fetch(symbol) for symbol in symbols))
-        candles = {symbol: rows for symbol, rows in zip(symbols, results) if isinstance(rows, list) and rows}
-    benchmark = candles.get("SPY", [])
-    async def row(symbol, name):
-        record = await provider.flow(symbol)
-        return rotation_row(symbol, name, candles.get(symbol, []), benchmark, record)
-    sector_rows = [await row(symbol, name) for name, symbol in sectors.items() if symbol in candles]
-    theme_rows = {name: [await row(symbol, name) for symbol in values if symbol in candles] for name, values in themes.items()}
-    return {"benchmark": "SPY", "technology_benchmark": "QQQ", "data_mode": "demo" if demo else "live", "sectors": sector_rows, "themes": theme_rows}
+        candles = dict(zip(symbols, results))
+    dates = sorted({day for series in candles.values() for day in series})[-sample_size:]
+    skipped = [s for s in symbols if not dates or dates[-1] not in candles[s]]
+
+    def row(symbol, name):
+        return rotation_row(symbol, name, candles[symbol], candles["SPY"], candles["QQQ"], dates, countback)
+
+    return {
+        "benchmark": "SPY", "technology_benchmark": "QQQ", "data_mode": "demo" if demo else "live",
+        "skipped_symbols": skipped,
+        "sectors": [row(s, name) for name, s in sectors.items() if s not in skipped],
+        "themes": {name: [row(s, name) for s in values if s not in skipped] for name, values in themes.items()},
+    }
 
 
 @app.get("/scan", response_model=ScanResponse)

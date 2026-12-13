@@ -220,6 +220,8 @@ h2 {
 
 .tabs {
   display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 14px;
   padding: 4px;
@@ -267,6 +269,44 @@ h2 {
   background: var(--accent);
   color: #fff;
 }
+
+#rotationSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+}
+
+#rotationSummary > div {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#rotationSummary strong {
+  display: block;
+  margin: 6px 0;
+  font-size: 18px;
+  color: var(--ink);
+}
+
+#sectorRotationPanel > h3 { margin: 26px 0 12px; }
+#sectorRotationPanel > .table-wrap { overflow-x: auto; }
+#sectorRotationPanel > .table-wrap table { table-layout: auto; min-width: 100%; }
+#sectorRotationPanel > .table-wrap :is(th, td) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.heat-value { display: block; padding: 7px; border-radius: 5px; text-align: center; }
+#rotationMap, #themeMap { overflow-x: auto; margin-bottom: 14px; }
+:is(#rotationMap, #themeMap) svg {
+  display: block;
+  width: 100%;
+  min-width: 700px;
+  font: 600 12px system-ui;
+  text-anchor: middle;
+  fill: var(--ink);
+}
+:is(#rotationMap, #themeMap) g:hover text { fill: var(--accent-strong); font-size: 16px; }
 
 .tab-panel {
   display: none;
