@@ -95,6 +95,7 @@
         <button class="tab-button active" type="button" data-tab="discoveryPanel">Discovery</button>
         <button class="tab-button" type="button" data-tab="overextendedPanel">Overextended</button>
         <button class="tab-button" type="button" data-tab="biotechPanel">Biotech Catalysts</button>
+        <button class="tab-button" type="button" data-tab="sectorRotationPanel">Sector Rotation</button>
       </nav>
 
       <section id="discoveryPanel" class="tab-panel active">
@@ -231,6 +232,14 @@
             </table>
           </div>
         </div>
+      </section>
+
+      <section id="sectorRotationPanel" class="tab-panel">
+        <div class="section-heading"><div><p class="eyebrow">Capital Flow</p><h2>Sector Rotation</h2></div><span id="sectorRotationMeta">Ready</span></div>
+        <p class="mode-notice">Technical pressure is inferred from price and volume. Reported or estimated dollar flows appear only when an authorized provider is configured.</p>
+        <div class="table-wrap"><table><thead><tr><th>Sector</th><th>ETF</th><th>Return</th><th>vs SPY</th><th>Flow class</th><th>MFI</th><th>CMF</th><th>RVOL</th></tr></thead><tbody id="sectorRotationBody"></tbody></table></div>
+        <div class="section-heading"><div><p class="eyebrow">Themes</p><h3>AI Infrastructure &amp; Thematic Rotation</h3></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Theme</th><th>ETF</th><th>Return</th><th>vs SPY</th><th>Flow class</th><th>MFI</th><th>CMF</th><th>RVOL</th></tr></thead><tbody id="themeRotationBody"></tbody></table></div>
       </section>
 
       <section id="overextendedPanel" class="tab-panel">
